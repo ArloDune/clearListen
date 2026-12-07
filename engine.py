@@ -47,11 +47,12 @@ class Engine:
     stop reasons: user, pause, lost, headphones_lost
     """
 
-    def __init__(self, io_factory: Callable, params: dict):
+    def __init__(self, io_factory: Callable, params: dict, mic: str = 'phone'):
         # Hand the GIL to the audio thread more often than the 5 ms default.
         sys.setswitchinterval(0.002)
         self._io_factory = io_factory
         self._params = dict(params)
+        self._mic = mic
         self.events: 'queue.Queue[tuple]' = queue.Queue()
         self._lock = threading.RLock()
         self._state = 'idle'
@@ -90,6 +91,7 @@ class Engine:
             self._fail(AudioError('other', str(e)))
             return
         self._io = io
+        self._send_mic(io)
         self._chain = Chain(io.sample_rate, BLOCK)
         self._chain.configure(self._params, MAX_GAIN_X)
         self._fb = FeedbackDetector(io.sample_rate)
@@ -115,6 +117,21 @@ class Engine:
         chain = self._chain
         if chain is not None:
             chain.configure(self._params, MAX_GAIN_X)
+
+    def set_mic(self, mic: str):
+        """'phone' or 'headset': which microphone to record from."""
+        self._mic = mic
+        io = self._io
+        if io is not None and self.is_live:
+            self._send_mic(io)
+
+    def _send_mic(self, io):
+        setter = getattr(io, 'set_mic_pref', None)     # desktop has no choice
+        if setter is not None:
+            try:
+                setter(self._mic)
+            except Exception:  # noqa: BLE001 — never stop audio over this
+                pass
 
     def resume(self):
         """Leave the feedback-muted state."""

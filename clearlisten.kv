@@ -471,6 +471,27 @@
                     font_size: sp(12.5)
                     color: MUTED
 
+            # microphone choice
+            Card:
+                CardTitle:
+                    text: 'MICROPHONE'
+                StackLayout:
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(7)
+                    Chip:
+                        text: 'Phone'
+                        active: app.mic == 'phone'
+                        on_release: app.choose_mic('phone')
+                    Chip:
+                        text: 'Headset'
+                        active: app.mic == 'headset'
+                        on_release: app.choose_mic('headset')
+                Txt:
+                    text: ("Uses the phone's own mic. Put the phone near the person talking: it picks up much less of your own voice." if app.mic == 'phone' else 'Uses the mic on wired or USB-C headphones. It also picks up your own voice. Bluetooth headphones always use the phone mic.')
+                    font_size: sp(12.5)
+                    color: MUTED
+
             # meters
             Card:
                 spacing: dp(9)

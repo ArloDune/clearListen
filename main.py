@@ -198,6 +198,7 @@ class ClearListenApp(App):
 
     run_state = StringProperty('idle')
     preset = StringProperty('voice')
+    mic = StringProperty('phone')
     status_text = StringProperty('Idle')
     status_kind = StringProperty('')
     headphones_note = StringProperty(HEADPHONES_NOTE)
@@ -243,7 +244,7 @@ class ClearListenApp(App):
         self._show('fb_banner', False)
         self._w['adv_card'].remove_widget(self._w['adv_body'])
 
-        self.engine = Engine(plat.create_audio_io, self.params)
+        self.engine = Engine(plat.create_audio_io, self.params, mic=self.mic)
 
         self._fb_strikes = 0
         self._fb_last = 0.0
@@ -285,7 +286,7 @@ class ClearListenApp(App):
     # ------------------------------------------------------- persistence
     def _save(self):
         try:
-            data = dict(self.params, preset=self.preset)
+            data = dict(self.params, preset=self.preset, mic=self.mic)
             with open(self._store, 'w') as f:
                 json.dump(data, f)
         except OSError:
@@ -305,6 +306,8 @@ class ClearListenApp(App):
                 self.params[key] = snap(key, v)
         if data.get('preset') in ('voice', 'outdoor', 'music', 'custom'):
             self.preset = data['preset']
+        if data.get('mic') in ('phone', 'headset'):
+            self.mic = data['mic']
 
     # ---------------------------------------------------------- controls
     def on_slider(self, key, value):
@@ -313,6 +316,11 @@ class ClearListenApp(App):
         self.engine.set_params(self.params)
         if self.preset != 'custom':
             self.preset = 'custom'
+        self._save()
+
+    def choose_mic(self, name):
+        self.mic = name
+        self.engine.set_mic(name)
         self._save()
 
     def choose_preset(self, name):

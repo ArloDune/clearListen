@@ -98,6 +98,14 @@ HEADPHONE_TYPES = {
     AudioDeviceInfo.TYPE_HEARING_AID,
     AudioDeviceInfo.TYPE_BLE_HEADSET,
 }
+# Microphones for the 'phone' and 'headset' choices. A Bluetooth headset's mic
+# would need a phone-call (SCO) link, so with Bluetooth the phone mic is used.
+PHONE_MIC_TYPES = {AudioDeviceInfo.TYPE_BUILTIN_MIC}
+HEADSET_MIC_TYPES = {
+    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+    AudioDeviceInfo.TYPE_USB_HEADSET,
+    AudioDeviceInfo.TYPE_USB_DEVICE,
+}
 GRANTED = 0  # PackageManager.PERMISSION_GRANTED
 
 
@@ -151,6 +159,7 @@ class AndroidAudioIO:
         self._written = 0
         self._writes = 0
         self._noisy = False
+        self._mic_pref = 'phone'
 
         self._noisy_cb = _NoisyCallback(self._on_noisy)
         self._receiver = GenericBroadcastReceiver(self._noisy_cb)
@@ -215,6 +224,7 @@ class AndroidAudioIO:
             if self._rec.getState() != AudioRecord.STATE_INITIALIZED:
                 raise AudioError('busy', 'The microphone could not be opened')
             self._set_effects(self._rec.getAudioSessionId())
+            self._apply_mic(self._rec)
 
             min_out = AudioTrack.getMinBufferSize(fs, AudioFormat.CHANNEL_OUT_MONO, enc)
             if min_out <= 0:
@@ -346,6 +356,26 @@ class AndroidAudioIO:
             return dev.getType() if dev is not None else None
         except JavaException:
             return None
+
+    def set_mic_pref(self, pref: str):
+        """'phone' or 'headset'. Applies now if recording, else at the next open()."""
+        self._mic_pref = pref
+        rec = self._rec
+        if rec is not None:
+            self._apply_mic(rec)
+
+    def _apply_mic(self, rec):
+        # With a wired headset plugged in, Android records from its mic by
+        # default, which sits under the chin and picks up the wearer's own
+        # voice. Ask for the chosen mic; None lets Android pick (e.g. no
+        # headset mic present).
+        wanted = PHONE_MIC_TYPES if self._mic_pref == 'phone' else HEADSET_MIC_TYPES
+        try:
+            devices = self._am.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            dev = next((d for d in devices if d.getType() in wanted), None)
+            rec.setPreferredDevice(dev)
+        except JavaException:
+            pass
 
     def headphones_connected(self) -> Optional[bool]:
         try:

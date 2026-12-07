@@ -266,3 +266,36 @@ def test_desktop_output_classification():
     assert classify_output('External Headphones') is True
     assert classify_output("Someone's AirPods Pro") is True
     assert classify_output('LG UltraFine Display Audio') is None
+
+
+def test_engine_sends_microphone_choice_to_the_audio_io():
+    class MicIO(FakeIO):
+        def __init__(self):
+            super().__init__()
+            self.mic_calls = []
+
+        def set_mic_pref(self, pref):
+            self.mic_calls.append(pref)
+    io = MicIO()
+    eng = Engine(lambda: io, VOICE, mic='headset')
+    eng.set_mic('phone')                    # not running yet: stored, applied at start
+    assert io.mic_calls == []
+    eng.start()
+    assert io.mic_calls == ['phone']        # handed over before the stream opens
+    time.sleep(0.1)
+    eng.set_mic('headset')                  # while listening: applied straight away
+    assert io.mic_calls == ['phone', 'headset']
+    eng.stop()
+    eng.join()
+    eng.set_mic('phone')                    # stopped: nothing to re-route
+    assert io.mic_calls == ['phone', 'headset']
+
+
+def test_engine_works_with_audio_io_that_has_no_microphone_choice():
+    eng = Engine(FakeIO, VOICE)             # FakeIO, like the desktop IO, has no set_mic_pref
+    eng.set_mic('headset')
+    eng.start()
+    time.sleep(0.1)
+    assert eng.is_live
+    eng.stop()
+    eng.join()
