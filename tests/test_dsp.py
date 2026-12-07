@@ -17,25 +17,39 @@ VOICE = dict(gainDb=6, gateThreshold=-55, gateRange=-40, gateAttack=4, gateHold=
              compThreshold=-24, compRatio=2.5)
 
 
-def scalar_biquad(kind, freq, x):
-    b0, b1, b2, a1, a2 = dsp.rbj_coeffs(kind, freq, FS)
-    x1 = x2 = y1 = y2 = 0.0
-    out = []
-    for xn in x:
-        yn = b0 * xn + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-        out.append(yn)
-        x2, x1, y2, y1 = x1, xn, y1, yn
-    return np.array(out)
+class ScalarCascade:
+    """Reference: the same biquads run one sample at a time, state kept per stage."""
+
+    def __init__(self, n):
+        self.st = [[0.0, 0.0, 0.0, 0.0] for _ in range(n)]
+
+    def run(self, stages, x):
+        coefs = [dsp.rbj_coeffs(k, f, FS, g) for k, f, g in stages]
+        out = []
+        for v in x:
+            for st, (b0, b1, b2, a1, a2) in zip(self.st, coefs):
+                x1, x2, y1, y2 = st
+                y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+                st[:] = (v, x1, y, y1)
+                v = y
+            out.append(v)
+        return np.array(out)
 
 
-def test_block_biquad_matches_sample_by_sample():
+def test_filter_cascade_matches_sample_by_sample():
     rng = np.random.default_rng(1)
     x = rng.standard_normal(BLOCK * 12) * 0.3
-    for kind, f in (('highpass', 50.0), ('highpass', 400.0), ('lowpass', 2000.0), ('lowpass', 14000.0)):
-        bq = dsp.BlockBiquad()
-        mats = dsp.biquad_block_matrices(kind, f, FS, BLOCK)
-        y = np.concatenate([bq.process(x[i:i + BLOCK], mats) for i in range(0, len(x), BLOCK)])
-        assert np.max(np.abs(y - scalar_biquad(kind, f, x))) < 1e-9
+    settings = [  # changed mid-stream, as when a slider moves
+        (('highpass', 50.0, 0.0), ('lowpass', 14000.0, 0.0), ('highshelf', 2000.0, 0.0)),
+        (('highpass', 120.0, 0.0), ('lowpass', 10000.0, 0.0), ('highshelf', 2000.0, 6.0)),
+        (('highpass', 400.0, 0.0), ('lowpass', 2000.0, 0.0), ('highshelf', 2000.0, 12.0)),
+    ]
+    blk, ref, ys, yr = dsp.BlockCascade(3), ScalarCascade(3), [], []
+    for i in range(0, len(x), BLOCK):
+        stages = settings[(i // BLOCK) // 4]
+        ys.append(blk.process(x[i:i + BLOCK], dsp.cascade_block_matrices(stages, FS, BLOCK)))
+        yr.append(ref.run(stages, x[i:i + BLOCK]))
+    assert np.max(np.abs(np.concatenate(ys) - np.concatenate(yr))) < 1e-9
 
 
 def tone(freq, amp, n, fs=FS):
@@ -69,10 +83,66 @@ def test_gate_attenuates_quiet_noise():
     assert 20 * math.log10(gain_l / gain_q) > 30      # gate range is 40 dB
 
 
-def test_gain_is_capped_at_8x():
+def test_gain_is_capped():
     a = dsp.Chain(FS, BLOCK)
-    a.configure(dict(VOICE, gainDb=30))
+    a.configure(dict(VOICE, gainDb=50))
     assert abs(a.settings.gain_x - dsp.MAX_GAIN_X) < 1e-9
+
+
+def rms_db(v):
+    return 20 * math.log10(math.sqrt(float(np.mean(v ** 2))) + 1e-12)
+
+
+N1 = BLOCK * (FS // BLOCK)           # about one second, in whole blocks
+
+# Gate wide open, no compression, no clarity: only the output gain should act.
+PLAIN = dict(VOICE, gateThreshold=-80, gateRange=0, compRatio=1, clarity=0,
+             highpass=50, lowpass=14000)
+
+
+def test_gain_is_exactly_what_the_slider_says():
+    for gain_db in (0, 12, 24):
+        chain = dsp.Chain(FS, BLOCK)
+        chain.configure(dict(PLAIN, gainDb=gain_db))
+        x = tone(1000, 10 ** (-40 / 20), N1)
+        y = run_chain(chain, x)[FS // 2:]
+        assert abs(rms_db(y) - rms_db(x[FS // 2:]) - gain_db) < 0.3
+
+
+def test_gate_turns_quiet_sounds_down_by_its_range_only():
+    rng = np.random.default_rng(5)
+    hiss = rng.standard_normal(N1) * 10 ** (-75 / 20)
+    levels = {}
+    for rng_db in (0, -12):
+        chain = dsp.Chain(FS, BLOCK)
+        chain.configure(dict(PLAIN, gateThreshold=-55, gateRange=rng_db))
+        levels[rng_db] = rms_db(run_chain(chain, hiss)[FS // 2:])
+    assert abs((levels[0] - levels[-12]) - 12) < 1.0      # turned down 12 dB, not muted
+
+
+def test_clarity_boosts_treble_not_bass():
+    def level(f, clarity):
+        chain = dsp.Chain(FS, BLOCK)
+        chain.configure(dict(PLAIN, clarity=clarity))
+        return rms_db(run_chain(chain, tone(f, 0.01, N1))[FS // 2:])
+    assert abs(level(500, 9) - level(500, 0)) < 1.0         # low pitches untouched
+    assert abs((level(6000, 9) - level(6000, 0)) - 9) < 1.0  # high pitches +9 dB
+
+
+def test_no_hidden_distortion_below_the_limiter():
+    chain = dsp.Chain(FS, BLOCK)
+    chain.configure(dict(PLAIN, gainDb=6))
+    y = run_chain(chain, tone(1000, 10 ** (-20 / 20), N1))[FS // 2:]
+    assert thd(y, 1000) < 0.001                              # under 0.1 %
+
+
+def thd(y, f):
+    spec = np.abs(np.fft.rfft(y * np.hanning(len(y))))
+
+    def peak(h):
+        k = int(round(h * f * len(y) / FS))
+        return spec[k - 3:k + 4].max()
+    return math.sqrt(sum(peak(h) ** 2 for h in range(2, 8))) / peak(1)
 
 
 def test_nan_from_mic_does_not_poison_the_chain():

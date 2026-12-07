@@ -3,15 +3,19 @@
 Mono float64 blocks in, mono float64 blocks out. Pure numpy, so it runs the
 same on Android (python-for-android) and on a desktop for testing.
 
-Chain, in the same order as the original Web Audio graph:
+Chain:
 
-    noise gate -> high-pass -> low-pass -> compressor -> soft clip
+    noise gate -> [high-pass -> low-pass -> clarity shelf] -> compressor
     -> output gain -> peak limiter (hard ceiling at -6 dBFS)
+
+The gain the user sets is the gain they get: the compressor adds no make-up
+gain and nothing else in the chain amplifies.
 
 Python is too slow for a per-sample loop at 48 kHz, so:
 
-* The biquads are exact but loop-free: each block is filtered with a
-  precomputed matrix (impulse response + response to the filter state).
+* The three filters are exact but loop-free: the whole cascade is applied to
+  each block with one precomputed matrix (impulse response) plus small
+  matrices for the filters' state.
 * The gate, compressor and limiter run their control logic once per
   SUB-sample sub-block (0.33 ms at 48 kHz) and interpolate the gain inside
   it. That is a few thousand Python iterations per second.
@@ -27,7 +31,9 @@ import numpy as np
 SUB = 16                                    # samples per control sub-block
 LIMITER_CEILING_DB = -6.0
 LIMITER_CEILING = 10.0 ** (LIMITER_CEILING_DB / 20.0)
-MAX_GAIN_X = 8.0                            # output gain cap (headphones only)
+MAX_GAIN_DB = 40.0                          # output gain cap (headphones only)
+MAX_GAIN_X = 10.0 ** (MAX_GAIN_DB / 20.0)
+CLARITY_HZ = 2000.0                         # treble shelf corner (consonants live above)
 
 FB_WINDOW_HZ = (200.0, 6000.0)
 FB_PEAK_DB = -42.0
@@ -36,9 +42,6 @@ FB_SUSTAIN_MS = 700.0
 FB_COOLDOWN_S = 3.0
 FB_FFT = 2048
 FB_SMOOTHING = 0.6
-
-_TANH2 = math.tanh(2.0)
-
 
 def db_to_x(db: float) -> float:
     return 10.0 ** (db / 20.0)
@@ -67,56 +70,86 @@ class Ramp:
 # --------------------------------------------------------------------------
 # Biquad filters (RBJ cookbook), applied block-wise without a Python loop
 # --------------------------------------------------------------------------
-def rbj_coeffs(kind: str, freq: float, fs: float, q: float = 0.7071):
+def rbj_coeffs(kind: str, freq: float, fs: float, gain_db: float = 0.0, q: float = 0.7071):
+    """Normalised (b0, b1, b2, a1, a2) for y = b0 x + b1 x1 + b2 x2 - a1 y1 - a2 y2."""
     freq = min(max(freq, 10.0), 0.45 * fs)
     w0 = 2.0 * math.pi * freq / fs
     cw, alpha = math.cos(w0), math.sin(w0) / (2.0 * q)
-    a0 = 1.0 + alpha
     if kind == 'lowpass':
         b0 = b2 = (1.0 - cw) / 2.0
         b1 = 1.0 - cw
+        a0, a1, a2 = 1.0 + alpha, -2.0 * cw, 1.0 - alpha
     elif kind == 'highpass':
         b0 = b2 = (1.0 + cw) / 2.0
         b1 = -(1.0 + cw)
+        a0, a1, a2 = 1.0 + alpha, -2.0 * cw, 1.0 - alpha
+    elif kind == 'highshelf':          # +gain_db above freq, unity below (shelf slope 1)
+        A = 10.0 ** (gain_db / 40.0)
+        sa = 2.0 * math.sqrt(A) * alpha
+        b0 = A * ((A + 1.0) + (A - 1.0) * cw + sa)
+        b1 = -2.0 * A * ((A - 1.0) + (A + 1.0) * cw)
+        b2 = A * ((A + 1.0) + (A - 1.0) * cw - sa)
+        a0 = (A + 1.0) - (A - 1.0) * cw + sa
+        a1 = 2.0 * ((A - 1.0) - (A + 1.0) * cw)
+        a2 = (A + 1.0) - (A - 1.0) * cw - sa
     else:
         raise ValueError(kind)
-    return b0 / a0, b1 / a0, b2 / a0, (-2.0 * cw) / a0, (1.0 - alpha) / a0
+    return b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
 
 
 # Each entry holds a block x block float64 matrix (512 KB at 256), so keep the
 # cache small: 16 entries is ~8 MB, plenty for slider drags and preset swaps.
 @lru_cache(maxsize=16)
-def biquad_block_matrices(kind: str, freq: float, fs: int, n: int) -> Tuple[np.ndarray, np.ndarray]:
-    """Return (H, S) so that y = H @ x + S @ state is the exact filter output
-    for an n-sample block, with direct-form-I state (x[-1], x[-2], y[-1], y[-2])."""
-    b0, b1, b2, a1, a2 = rbj_coeffs(kind, freq, fs)
+def cascade_block_matrices(stages: Tuple[Tuple[str, float, float], ...], fs: int, n: int):
+    """Block matrices for a cascade of biquads, stages = ((kind, freq, gain_db), ...).
 
-    def run(xn, x1, x2, y1, y2):
-        out = [0.0] * n
-        for i in range(n):
-            yn = b0 * xn + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-            out[i] = yn
-            x2, x1, y2, y1, xn = x1, xn, y1, yn, 0.0
-        return out
+    The cascade's state s holds (x[-1], x[-2], y[-1], y[-2]) for every stage.
+    For an n-sample block x the exact output and next state are
 
-    h = np.array(run(1.0, 0.0, 0.0, 0.0, 0.0))
+        y = H @ x + S @ s          s_next = Ax @ x + As @ s
+
+    so the whole cascade costs one n x n product per block, however many
+    stages it has. By linearity the matrices come from 1 + 4*stages runs of
+    the cascade (an impulse, and each unit state with no input), all
+    simulated at once.
+    """
+    coefs = [rbj_coeffs(kind, freq, fs, gain) for kind, freq, gain in stages]
+    m = 4 * len(coefs)
+    runs = 1 + m
+    st = np.zeros((m, runs))
+    st[:, 1:] = np.eye(m)
+    out = np.empty((n, runs))
+    states = np.empty((n, m, runs))
+    for t in range(n):
+        v = np.zeros(runs)
+        if t == 0:
+            v[0] = 1.0
+        for i, (b0, b1, b2, a1, a2) in enumerate(coefs):
+            x1, x2, y1, y2 = st[4 * i], st[4 * i + 1], st[4 * i + 2], st[4 * i + 3]
+            y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            st[4 * i:4 * i + 4] = np.stack((v, x1, y, y1))
+            v = y
+        out[t] = v
+        states[t] = st
+    h = out[:, 0]
     lag = np.subtract.outer(np.arange(n), np.arange(n))
     H = np.where(lag >= 0, h[np.clip(lag, 0, n - 1)], 0.0)
-    units = ((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 1.0))
-    S = np.array([run(0.0, *u) for u in units]).T
-    H.setflags(write=False)
-    S.setflags(write=False)
-    return H, S
+    S = out[:, 1:].copy()
+    Ax = states[::-1, :, 0].T.copy()        # impulse at j has run n - j samples by block end
+    As = states[n - 1, :, 1:].copy()
+    for a in (H, S, Ax, As):
+        a.setflags(write=False)
+    return H, S, Ax, As
 
 
-class BlockBiquad:
-    def __init__(self):
-        self.state = np.zeros(4)
+class BlockCascade:
+    def __init__(self, stages: int):
+        self.state = np.zeros(4 * stages)
 
     def process(self, x: np.ndarray, mats) -> np.ndarray:
-        H, S = mats
+        H, S, Ax, As = mats
         y = H @ x + S @ self.state
-        self.state[:] = (x[-1], x[-2], y[-1], y[-2])
+        self.state = Ax @ x + As @ self.state
         return y
 
 
@@ -165,9 +198,10 @@ class Gate:
 
 
 class Compressor:
-    """Soft-knee feed-forward compressor modelled on the Web Audio
-    DynamicsCompressorNode (12 dB knee, 6 ms attack, 200 ms release, and the
-    same automatic make-up gain browsers apply)."""
+    """Soft-knee feed-forward compressor (12 dB knee, 6 ms attack, 200 ms
+    release). Unlike the Web Audio DynamicsCompressorNode it adds no automatic
+    make-up gain: it only ever turns loud sounds down, so the output gain
+    slider alone sets how much quiet sounds (and mic hiss) are amplified."""
 
     KNEE_DB = 12.0
 
@@ -189,14 +223,13 @@ class Compressor:
 
     def gains(self, x, thr: float, ratio: float):
         knee = self.KNEE_DB
-        makeup = -0.6 * self.static_gr(0.0, thr, ratio, knee)
         gr = self.gr_db
-        prev = self.last if self.last is not None else db_to_x(gr + makeup)
+        prev = self.last if self.last is not None else db_to_x(gr)
         start, end = [], []
         for pk in sub_peaks(x):
             target = self.static_gr(20.0 * math.log10(pk + 1e-9), thr, ratio, knee)
             gr += (target - gr) * (self.atk if target < gr else self.rel)
-            g = 10.0 ** ((gr + makeup) / 20.0)
+            g = 10.0 ** (gr / 20.0)
             start.append(prev)
             end.append(g)
             prev = g
@@ -242,11 +275,6 @@ class SmoothGain:
         g = target + (self.value - target) * np.exp(-self.idx / (self.fs * tau))
         self.value = float(g[-1])
         return x * g
-
-
-def soft_clip(x: np.ndarray) -> np.ndarray:
-    """tanh curve of the original WaveShaper (amount 2, inputs clamped to +/-1)."""
-    return np.tanh(2.0 * np.clip(x, -1.0, 1.0)) / _TANH2
 
 
 # --------------------------------------------------------------------------
@@ -299,7 +327,7 @@ class FeedbackDetector:
 class Settings:
     """Immutable snapshot of parameters, swapped atomically by configure()."""
     __slots__ = ('gate_threshold_db', 'gate_closed_x', 'gate_attack_s', 'gate_hold_s',
-                 'gate_release_s', 'gate_hysteresis_db', 'hp', 'lp',
+                 'gate_release_s', 'gate_hysteresis_db', 'filters',
                  'comp_threshold_db', 'comp_ratio', 'gain_x')
 
 
@@ -310,8 +338,7 @@ class Chain:
         self.fs, self.block = fs, block
         self.ramp = Ramp(block)
         self.gate = Gate(fs)
-        self.hp = BlockBiquad()
-        self.lp = BlockBiquad()
+        self.filters = BlockCascade(3)          # high-pass, low-pass, clarity shelf
         self.comp = Compressor(fs)
         self.out_gain = SmoothGain(fs, block)
         self.limiter = Limiter(fs)
@@ -326,8 +353,11 @@ class Chain:
         s.gate_hold_s = float(p['gateHold']) / 1000.0
         s.gate_release_s = float(p['gateRelease']) / 1000.0
         s.gate_hysteresis_db = float(p['gateHysteresis'])
-        s.hp = biquad_block_matrices('highpass', float(p['highpass']), self.fs, self.block)
-        s.lp = biquad_block_matrices('lowpass', float(p['lowpass']), self.fs, self.block)
+        s.filters = cascade_block_matrices((
+            ('highpass', float(p['highpass']), 0.0),
+            ('lowpass', float(p['lowpass']), 0.0),
+            ('highshelf', CLARITY_HZ, float(p.get('clarity', 0.0))),   # 0 dB = no change
+        ), self.fs, self.block)
         s.comp_threshold_db = float(p['compThreshold'])
         s.comp_ratio = max(1.0, float(p['compRatio']))
         s.gain_x = min(db_to_x(float(p['gainDb'])), max_gain_x)
@@ -338,10 +368,8 @@ class Chain:
         # One NaN/inf from the mic would poison the filter state for good.
         x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
         y = x * ramp.curve(*self.gate.gains(x, s))
-        y = self.hp.process(y, s.hp)
-        y = self.lp.process(y, s.lp)
+        y = self.filters.process(y, s.filters)
         y = y * ramp.curve(*self.comp.gains(y, s.comp_threshold_db, s.comp_ratio))
-        y = soft_clip(y)
         if self.ducked:
             y = self.out_gain.process(y, 1e-4, 0.008)
         else:

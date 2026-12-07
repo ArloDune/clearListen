@@ -16,7 +16,7 @@ only run 32-bit apps (armeabi-v7a).
 | `main.py` | App, UI logic, presets, persistence, meters |
 | `clearlisten.kv` | Layout and styling (dark theme from the original) |
 | `engine.py` | Audio thread, start/stop/recovery, headphone guard, feedback mute |
-| `dsp.py` | Gate → high-pass → low-pass → compressor → soft clip → gain → limiter, plus the howl detector |
+| `dsp.py` | Gate → high-pass → low-pass → clarity → compressor → gain → limiter, plus the howl detector |
 | `platform_android.py` | Mic/headphone I/O, unplug detection, permission, keep-screen-on, vibration |
 | `platform_desktop.py` | Stand-in so you can run the app on a Mac or PC |
 | `tests/test_dsp.py` | DSP and engine tests |
@@ -80,7 +80,8 @@ speakers the same way as headphones, so the app can't tell them apart: don't use
 
 ## Other safety features
 
-* A true peak limiter with a hard −6 dBFS ceiling; output gain is capped at 8×.
+* A true peak limiter with a hard −6 dBFS ceiling. The output gain slider is the only gain in the
+  chain (no hidden make-up gain) and is capped at +40 dB.
 * The howl detector stays on: if sustained feedback builds up (for example open headphones close
   to the phone at high gain), output is muted until you tap **Resume**. To turn it off, set
   `FEEDBACK_GUARD = False` in `engine.py`.
@@ -89,11 +90,21 @@ speakers the same way as headphones, so the app can't tell them apart: don't use
 
 ## How it maps to the web version
 
-* **Signal chain, presets, slider ranges, feedback thresholds**: same values as the original.
+* **Feedback thresholds**: same values as the original.
 * **Microphone**: unprocessed source where the phone has one (otherwise `VOICE_RECOGNITION`), noise
-  suppression and AGC off.
-* The limiter is a true peak limiter. Web Audio's compressor adds make-up gain, so the original
-  could peak a few dB above its label.
+  suppression and AGC off. The **Microphone** setting picks the phone's own mic (default) or the
+  mic on wired/USB-C headphones.
+* **Retuned for clear speech** (measured; see `tests/test_dsp.py`):
+  * No hidden gain. The original's compressor added Web Audio's automatic make-up gain and its
+    soft clipper another 6 dB, so the slider showed about a third of the real gain and mic hiss
+    was boosted with it. Both are gone; the peak limiter guards the ceiling instead, with no
+    distortion below it.
+  * The noise gate is a gentle expander: room noise is turned down about 12 dB instead of 40, and
+    its threshold (−65 dBFS) sits below normal speech, so soft voices are no longer cut out.
+  * A **Clarity** treble shelf (from 2 kHz) brings out consonants; the Voice preset uses +6 dB
+    and its low-pass moved from 7.5 to 10 kHz.
+  * Presets use more real gain to match (Voice: +24 dB), with compression that mostly catches
+    close, loud voices such as your own. Settings saved by older versions are reset to their preset.
 * The meter LED reads **LIMIT** (output at the ceiling) instead of CLIP.
 
 ## Tests

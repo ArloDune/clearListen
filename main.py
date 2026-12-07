@@ -32,23 +32,34 @@ else:
     import platform_desktop as plat
 
 METER_MIN_DB = -60.0
-DEFAULTS = dict(gainDb=0.0, gateThreshold=-55.0, gateRange=-45.0, gateAttack=4.0, gateHold=80.0,
-                gateRelease=150.0, gateHysteresis=4.0, highpass=120.0, lowpass=8000.0,
-                compThreshold=-22.0, compRatio=2.5)
+# Levels are in dBFS at the microphone. A phone mic without automatic gain
+# records speech at about -65 to -45 dBFS a metre away, so the gate sits below
+# that and only turns room noise down gently (hearing-aid style expansion), and
+# the compressor mostly catches close, loud voices such as your own.
 PRESETS = {
-    'voice':   dict(gainDb=6, gateThreshold=-55, gateRange=-40, gateAttack=4, gateHold=80, gateRelease=150,
-                    gateHysteresis=4, highpass=120, lowpass=7500, compThreshold=-24, compRatio=2.5),
-    'outdoor': dict(gainDb=8, gateThreshold=-48, gateRange=-55, gateAttack=2, gateHold=40, gateRelease=90,
-                    gateHysteresis=6, highpass=150, lowpass=7000, compThreshold=-22, compRatio=3.0),
-    'music':   dict(gainDb=3, gateThreshold=-70, gateRange=-12, gateAttack=15, gateHold=200, gateRelease=400,
-                    gateHysteresis=2, highpass=50, lowpass=14000, compThreshold=-18, compRatio=1.5),
+    'voice':   dict(gainDb=24, clarity=6, gateThreshold=-65, gateRange=-12, gateAttack=4, gateHold=120,
+                    gateRelease=200, gateHysteresis=4, highpass=120, lowpass=10000, compThreshold=-35,
+                    compRatio=2.5),
+    'outdoor': dict(gainDb=20, clarity=6, gateThreshold=-58, gateRange=-15, gateAttack=2, gateHold=60,
+                    gateRelease=120, gateHysteresis=6, highpass=160, lowpass=9000, compThreshold=-38,
+                    compRatio=3.0),
+    'music':   dict(gainDb=18, clarity=2, gateThreshold=-75, gateRange=-6, gateAttack=15, gateHold=250,
+                    gateRelease=400, gateHysteresis=2, highpass=50, lowpass=14000, compThreshold=-30,
+                    compRatio=1.5),
 }
+DEFAULTS = {k: float(v) for k, v in PRESETS['voice'].items()}   # first launch = Voice
+# Settings saved before version 2 used hidden make-up gain and a hard gate, so
+# their numbers mean something else now: those are replaced by their preset.
+SETTINGS_VERSION = 2
 # key, title, min, max, step, section, hint
 SLIDERS = [
-    ('gainDb', 'Output gain', -12, 18, 0.5, 'main', ''),
+    ('gainDb', 'Output gain', -12, 40, 0.5, 'main', ''),
+    ('clarity', 'Clarity', 0, 12, 1, 'main',
+     'Boosts high pitches, where consonants like s, t and f are. Raise it if speech sounds muffled.'),
     ('gateThreshold', 'Noise gate threshold', -80, -20, 1, 'main',
-     'Signals below this level are attenuated by the gate range.'),
-    ('gateRange', 'Noise gate range', -80, 0, 1, 'main', 'Maximum attenuation when the gate is closed.'),
+     'Sounds quieter than this (room noise, hiss) are turned down by the gate range.'),
+    ('gateRange', 'Noise gate range', -40, 0, 1, 'main',
+     'How far quiet sounds are turned down. Around -12 dB keeps soft voices audible.'),
     ('highpass', 'High-pass', 50, 400, 5, 'adv', ''),
     ('lowpass', 'Low-pass', 2000, 14000, 100, 'adv', ''),
     ('gateAttack', 'Gate attack', 1, 200, 1, 'adv', ''),
@@ -67,6 +78,7 @@ def _fmt_gain(v):
 
 FORMAT = {
     'gainDb': _fmt_gain,
+    'clarity': lambda v: ('+%d dB' % round(v)) if v > 0 else 'Off',
     'gateThreshold': lambda v: '%d dB' % round(v),
     'gateRange': lambda v: '%d dB' % round(v),
     'gateAttack': lambda v: '%d ms' % round(v),
@@ -286,7 +298,7 @@ class ClearListenApp(App):
     # ------------------------------------------------------- persistence
     def _save(self):
         try:
-            data = dict(self.params, preset=self.preset, mic=self.mic)
+            data = dict(self.params, preset=self.preset, mic=self.mic, version=SETTINGS_VERSION)
             with open(self._store, 'w') as f:
                 json.dump(data, f)
         except OSError:
@@ -300,14 +312,20 @@ class ClearListenApp(App):
             return
         if not isinstance(data, dict):
             return
+        if data.get('mic') in ('phone', 'headset'):
+            self.mic = data['mic']
+        if data.get('version') != SETTINGS_VERSION:
+            name = data.get('preset') if data.get('preset') in PRESETS else 'voice'
+            for key, v in PRESETS[name].items():
+                self.params[key] = snap(key, v)
+            self.preset = name
+            return
         for key in DEFAULTS:
             v = data.get(key)
             if isinstance(v, (int, float)) and math.isfinite(v):
                 self.params[key] = snap(key, v)
         if data.get('preset') in ('voice', 'outdoor', 'music', 'custom'):
             self.preset = data['preset']
-        if data.get('mic') in ('phone', 'headset'):
-            self.mic = data['mic']
 
     # ---------------------------------------------------------- controls
     def on_slider(self, key, value):
