@@ -1,0 +1,113 @@
+# Clear Listen for Android (Python)
+
+A Python port of the Clear Listen web hearing amplifier: Kivy UI, numpy DSP, and Android's
+AudioRecord/AudioTrack through pyjnius. Packaged as an APK with Buildozer.
+
+**Headphones only.** There is no speaker mode. The app won't start without headphones and stops
+the moment they're disconnected, so nothing is ever amplified through the phone's speaker.
+
+Needs Android 12 or later on a 64-bit (arm64) phone.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `main.py` | App, UI logic, presets, persistence, meters |
+| `clearlisten.kv` | Layout and styling (dark theme from the original) |
+| `engine.py` | Audio thread, start/stop/recovery, headphone guard, feedback mute |
+| `dsp.py` | Gate → high-pass → low-pass → compressor → soft clip → gain → limiter, plus the howl detector |
+| `platform_android.py` | Mic/headphone I/O, unplug detection, permission, keep-screen-on, vibration |
+| `platform_desktop.py` | Stand-in so you can run the app on a Mac or PC |
+| `tests/test_dsp.py` | DSP and engine tests |
+| `buildozer.spec` | Android build settings |
+| `mac.sh` | One-command setup, test, desktop run, build and install on macOS |
+| `icon.png`, `presplash.png` | App icon (512×512) and launch screen |
+
+## Build the APK on a Mac
+
+You need [Homebrew](https://brew.sh) and about 10 GB of free disk space. In Terminal, from this folder:
+
+```bash
+chmod +x mac.sh
+./mac.sh setup     # Command Line Tools, Homebrew packages, JDK 17, Buildozer (once)
+./mac.sh build     # runs the tests, then builds bin/clearlisten-1.0.0-arm64-v8a-debug.apk
+```
+
+The first build downloads the Android SDK and NDK and compiles Python, Kivy and numpy for the
+phone: expect 20–40 minutes. Later builds take a minute or two. The full log is in `build.log`.
+If `./mac.sh setup` stops to install Apple's Command Line Tools, run it again when that finishes.
+
+### Put it on the phone
+
+**With a USB cable** (quickest for testing):
+
+1. On the phone: Settings › About phone › tap *Build number* 7 times, then
+   Settings › System › Developer options › turn on *USB debugging*.
+2. Connect the phone, accept the "Allow USB debugging?" prompt, then:
+
+```bash
+./mac.sh install   # installs, starts the app and shows its log (Ctrl+C to stop)
+```
+
+**Without a cable:** copy the `.apk` from `bin/` to the phone (Google Drive, email, USB stick),
+open it there and allow *Install unknown apps* for the app you opened it with.
+
+## Try it on the Mac first
+
+```bash
+./mac.sh desktop
+```
+
+Plug in headphones first. macOS asks for microphone access the first time: allow it for Terminal
+(System Settings › Privacy & Security › Microphone if you missed the prompt, then restart Terminal).
+If the default output is the built-in speakers, the app refuses to start, just as on the phone.
+
+## How the headphone guard works
+
+1. **Before starting:** the app checks that a headphone-type output is connected, and after
+   opening the stream that audio is actually routed to it.
+2. **On unplug:** Android sends *audio becoming noisy* before it moves sound to the speaker. The
+   app stops before writing its next block (≈5 ms), and drops any audio already queued.
+3. **Every block:** it checks where the output is routed; anything other than headphones stops it.
+4. **Every 100 ms:** a device check as a backstop.
+5. **After a glitch:** if the microphone stream drops, it's reopened up to 3 times, but never
+   without headphones.
+
+Accepted outputs: wired headphones/headsets, USB-C headsets and headphone adapters, Bluetooth
+headphones (classic and LE Audio) and hearing aids. Android reports Bluetooth speakers and USB
+speakers the same way as headphones, so the app can't tell them apart: don't use those.
+
+## Other safety features
+
+* A true peak limiter with a hard −6 dBFS ceiling; output gain is capped at 8×.
+* The howl detector stays on: if sustained feedback builds up (for example open headphones close
+  to the phone at high gain), output is muted until you tap **Resume**. To turn it off, set
+  `FEEDBACK_GUARD = False` in `engine.py`.
+* The screen stays on while listening. Audio stops when the app goes to the background or the
+  screen is locked, like the web page.
+
+## How it maps to the web version
+
+* **Signal chain, presets, slider ranges, feedback thresholds**: same values as the original.
+* **Microphone**: unprocessed source where the phone has one (otherwise `VOICE_RECOGNITION`), noise
+  suppression and AGC off.
+* The limiter is a true peak limiter. Web Audio's compressor adds make-up gain, so the original
+  could peak a few dB above its label.
+* The meter LED reads **LIMIT** (output at the ceiling) instead of CLIP.
+
+## Tests
+
+```bash
+./mac.sh test
+```
+
+## Good to know
+
+* Latency is roughly 15–30 ms on wired headphones and depends on the phone. Bluetooth adds
+  150–250 ms, which makes speech sound echoey; use wired or USB-C headphones if you can.
+* Loudness follows the phone's media volume.
+* To keep running with the screen off or the app in the background, add an Android foreground
+  service with the `microphone` type.
+* Before sharing the app, change `package.domain` in `buildozer.spec` to a domain you own.
+  Google Play also needs `android.api = 36`.
+* This is an amplifier, not a medical device. Start with low volume.

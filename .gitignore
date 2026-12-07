@@ -1,0 +1,9 @@
+# Build output and tool folders (recreated by ./mac.sh setup / build)
+.buildozer/
+bin/
+build.log
+.venv-build/
+.venv-desktop/
+__pycache__/
+*.pyc
+.DS_Store

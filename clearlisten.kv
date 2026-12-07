@@ -1,0 +1,567 @@
+#:kivy 2.0
+#:import hexc kivy.utils.get_color_from_hex
+#:set BG hexc('#0b0e12')
+#:set PANEL hexc('#151b22')
+#:set PANEL2 hexc('#1b242e')
+#:set LINE hexc('#2a3542')
+#:set TEXT hexc('#e6edf3')
+#:set LABEL hexc('#cfdae6')
+#:set MUTED hexc('#8b9bb0')
+#:set ACCENT hexc('#4fd1c5')
+#:set ACCENT_INK hexc('#062623')
+#:set WARN hexc('#ffb020')
+#:set DANGER hexc('#ff5b5b')
+#:set OK hexc('#43d17a')
+
+# ------------------------------------------------------------------ basics
+<Txt@Label>:
+    size_hint_y: None
+    height: self.texture_size[1]
+    text_size: self.width, None
+    halign: 'left'
+    color: TEXT
+    font_size: sp(14)
+
+<CardTitle@Txt>:
+    font_size: sp(11.5)
+    bold: True
+    color: MUTED
+
+<Card@BoxLayout>:
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(14), dp(13)
+    spacing: dp(10)
+    canvas.before:
+        Color:
+            rgba: PANEL
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+        Color:
+            rgba: LINE
+        Line:
+            rounded_rectangle: self.x, self.y, self.width, self.height, dp(14)
+            width: 1
+
+<Btn@Button>:
+    primary: False
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    bold: True
+    font_size: sp(13)
+    color: ACCENT_INK if self.primary else hexc('#dbe6f0')
+    size_hint: None, None
+    size: self.texture_size[0] + dp(26), dp(36)
+    canvas.before:
+        Color:
+            rgba: (ACCENT if self.primary else PANEL2) if self.state == 'normal' else (hexc('#63e0d5') if self.primary else hexc('#243040'))
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(9)]
+        Color:
+            rgba: ACCENT if self.primary else LINE
+        Line:
+            rounded_rectangle: self.x, self.y, self.width, self.height, dp(9)
+            width: 1
+
+<Chip@Button>:
+    active: False
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    bold: True
+    font_size: sp(13)
+    color: ACCENT if self.active else hexc('#c6d3e0')
+    size_hint: None, None
+    size: self.texture_size[0] + dp(30), dp(38)
+    canvas.before:
+        Color:
+            rgba: (0.31, 0.82, 0.77, 0.15) if self.active else PANEL2
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [self.height / 2]
+        Color:
+            rgba: (0.31, 0.82, 0.77, 0.55) if self.active else LINE
+        Line:
+            rounded_rectangle: self.x, self.y, self.width, self.height, self.height / 2
+            width: 1
+
+<Dot@Widget>:
+    state_name: 'idle'
+    size_hint: None, None
+    size: dp(9), dp(9)
+    canvas:
+        Color:
+            rgba: (0.26, 0.82, 0.48, 0.18) if self.state_name == 'running' else ((1, 0.36, 0.36, 0.18) if self.state_name == 'ducked' else (0, 0, 0, 0))
+        Ellipse:
+            pos: self.x - dp(4), self.y - dp(4)
+            size: self.width + dp(8), self.height + dp(8)
+        Color:
+            rgba: OK if self.state_name == 'running' else (DANGER if self.state_name == 'ducked' else MUTED)
+        Ellipse:
+            pos: self.pos
+            size: self.size
+
+<Pill@Label>:
+    kind: ''
+    size_hint: None, None
+    size: self.texture_size[0] + dp(22), dp(28)
+    font_size: sp(12.5)
+    color: OK if self.kind == 'ok' else (WARN if self.kind == 'warn' else (DANGER if self.kind == 'error' else MUTED))
+    canvas.before:
+        Color:
+            rgba: PANEL
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [self.height / 2]
+        Color:
+            rgba: (0.26, 0.82, 0.48, 0.35) if self.kind == 'ok' else ((1, 0.69, 0.13, 0.35) if self.kind == 'warn' else ((1, 0.36, 0.36, 0.35) if self.kind == 'error' else LINE))
+        Line:
+            rounded_rectangle: self.x, self.y, self.width, self.height, self.height / 2
+            width: 1
+
+# ------------------------------------------------------------ power button
+<PowerButton>:
+    size_hint: None, None
+    size: dp(132), dp(132)
+    opacity: 0.55 if self.disabled else 1
+    canvas:
+        Color:
+            rgba: (0.31, 0.82, 0.77, 0.10) if self.active else (0, 0, 0, 0)
+        Ellipse:
+            pos: self.x - dp(9), self.y - dp(9)
+            size: self.width + dp(18), self.height + dp(18)
+        Color:
+            rgba: hexc('#1a242f') if self.state == 'normal' else hexc('#141c25')
+        Ellipse:
+            pos: self.pos
+            size: self.size
+        Color:
+            rgba: (0.31, 0.82, 0.77, 0.6) if self.active else LINE
+        Line:
+            circle: self.center_x, self.center_y, self.width / 2
+            width: 1.2
+        Color:
+            rgba: ACCENT if self.active else MUTED
+        Line:
+            circle: self.center_x, self.center_y + dp(10), dp(15), 40, 320
+            width: dp(1.5)
+            cap: 'round'
+        Line:
+            points: self.center_x, self.center_y + dp(13), self.center_x, self.center_y + dp(30)
+            width: dp(1.5)
+            cap: 'round'
+    Label:
+        text: root.label
+        bold: True
+        font_size: sp(12.5)
+        color: ACCENT if root.active else MUTED
+        size: self.texture_size
+        center_x: root.center_x
+        center_y: root.center_y - dp(26)
+
+# ------------------------------------------------------------------ meters
+<Meter>:
+    size_hint_y: None
+    height: dp(12)
+    canvas:
+        Color:
+            rgba: PANEL2
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(6)]
+        Color:
+            rgba: 1, 1, 1, 1
+        Rectangle:
+            texture: self.grad
+            pos: self.x + dp(1), self.y + dp(1)
+            size: max(0, (self.width - dp(2)) * self.fill), self.height - dp(2)
+            tex_coords: 0, 0, self.fill, 0, self.fill, 1, 0, 1
+        Color:
+            rgba: (1, 1, 1, 0.85) if self.peak > 0 else (0, 0, 0, 0)
+        Rectangle:
+            pos: self.x + (self.width - dp(2)) * self.peak, self.y
+            size: dp(2), self.height
+        Color:
+            rgba: LINE
+        Line:
+            rounded_rectangle: self.x, self.y, self.width, self.height, dp(6)
+            width: 1
+
+<MeterRow@BoxLayout>:
+    name: ''
+    fill: 0
+    peak: 0
+    db: ''
+    size_hint_y: None
+    height: dp(18)
+    spacing: dp(10)
+    Label:
+        text: root.name
+        size_hint_x: None
+        width: dp(34)
+        font_size: sp(11)
+        bold: True
+        color: MUTED
+        text_size: self.size
+        halign: 'left'
+        valign: 'middle'
+    Meter:
+        fill: root.fill
+        peak: root.peak
+        grad: app.meter_texture
+        pos_hint: {'center_y': 0.5}
+    Label:
+        text: root.db
+        size_hint_x: None
+        width: dp(62)
+        font_size: sp(11.5)
+        color: MUTED
+        text_size: self.size
+        halign: 'right'
+        valign: 'middle'
+
+# ----------------------------------------------------------------- sliders
+<ParamSlider>:
+    orientation: 'vertical'
+    size_hint_y: None
+    height: self.minimum_height
+    spacing: dp(2)
+    BoxLayout:
+        size_hint_y: None
+        height: dp(22)
+        Label:
+            text: root.title
+            bold: True
+            font_size: sp(13)
+            color: LABEL
+            text_size: self.size
+            halign: 'left'
+            valign: 'middle'
+        Label:
+            text: root.display
+            bold: True
+            font_size: sp(12)
+            color: ACCENT
+            text_size: self.size
+            halign: 'right'
+            valign: 'middle'
+    Slider:
+        id: slider
+        size_hint_y: None
+        height: dp(36)
+        cursor_size: dp(22), dp(22)
+        background_width: 0
+        value_track: True
+        value_track_color: ACCENT
+        value_track_width: dp(2.5)
+        canvas.before:
+            Color:
+                rgba: LINE
+            RoundedRectangle:
+                pos: self.x + self.padding, self.center_y - dp(2.5)
+                size: self.width - 2 * self.padding, dp(5)
+                radius: [dp(2.5)]
+    Txt:
+        text: root.hint
+        font_size: sp(11.5)
+        color: MUTED
+        height: self.texture_size[1] if self.text else 0
+
+<AdvHeader@ButtonBehavior+Label>:
+    is_open: False
+    size_hint_y: None
+    height: dp(48)
+    text: 'Advanced filters'
+    bold: True
+    font_size: sp(13.5)
+    color: TEXT
+    padding: dp(14), 0
+    text_size: self.size
+    halign: 'left'
+    valign: 'middle'
+    canvas.after:
+        Color:
+            rgba: MUTED
+        Line:
+            points: (self.right - dp(28), self.center_y - dp(3), self.right - dp(22), self.center_y + dp(3), self.right - dp(16), self.center_y - dp(3)) if self.is_open else (self.right - dp(28), self.center_y + dp(3), self.right - dp(22), self.center_y - dp(3), self.right - dp(16), self.center_y + dp(3))
+            width: dp(1.2)
+            cap: 'round'
+            joint: 'round'
+
+# ------------------------------------------------------------------- toast
+<Toast>:
+    orientation: 'vertical'
+    size_hint: None, None
+    height: self.minimum_height
+    padding: dp(14), dp(12)
+    spacing: dp(3)
+    opacity: 0
+    canvas.before:
+        Color:
+            rgba: hexc('#1d252f')
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+        Color:
+            rgba: (1, 0.36, 0.36, 0.5) if self.kind == 'error' else LINE
+        Line:
+            rounded_rectangle: self.x, self.y, self.width, self.height, dp(14)
+            width: 1
+    Txt:
+        text: root.title
+        bold: True
+        font_size: sp(13.5)
+        color: hexc('#ff9a9a') if root.kind == 'error' else (1, 1, 1, 1)
+    Txt:
+        text: root.body
+        font_size: sp(12.5)
+        color: hexc('#b9c6d3')
+    Txt:
+        text: 'Tap to dismiss'
+        font_size: sp(10.5)
+        color: MUTED
+
+# -------------------------------------------------------------------- root
+<RootView>:
+    canvas.before:
+        Color:
+            rgba: BG
+        Rectangle:
+            pos: self.pos
+            size: self.size
+    ScrollView:
+        do_scroll_x: False
+        bar_width: dp(3)
+        BoxLayout:
+            id: column
+            orientation: 'vertical'
+            size_hint_y: None
+            height: self.minimum_height
+            padding: max(dp(12), (self.width - dp(560)) / 2), dp(12), max(dp(12), (self.width - dp(560)) / 2), dp(28)
+            spacing: dp(14)
+
+            # top bar
+            BoxLayout:
+                size_hint_y: None
+                height: dp(32)
+                spacing: dp(9)
+                Dot:
+                    state_name: app.run_state
+                    pos_hint: {'center_y': 0.5}
+                Label:
+                    text: 'Clear Listen'
+                    bold: True
+                    font_size: sp(16)
+                    color: TEXT
+                    size_hint_x: None
+                    width: self.texture_size[0]
+                Widget:
+                Pill:
+                    text: app.status_text
+                    kind: app.status_kind
+                    pos_hint: {'center_y': 0.5}
+
+            # retry bar (shown/hidden from Python)
+            BoxLayout:
+                id: retry_bar
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(12), dp(10)
+                spacing: dp(8)
+                canvas.before:
+                    Color:
+                        rgba: 1, 0.36, 0.36, 0.09
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(14)]
+                    Color:
+                        rgba: 1, 0.36, 0.36, 0.35
+                    Line:
+                        rounded_rectangle: self.x, self.y, self.width, self.height, dp(14)
+                        width: 1
+                Txt:
+                    text: app.retry_text
+                    font_size: sp(13.5)
+                    color: hexc('#ffd9d9')
+                    pos_hint: {'center_y': 0.5}
+                Btn:
+                    text: 'Settings'
+                    width: (self.texture_size[0] + dp(26)) if app.retry_settings else 0
+                    opacity: 1 if app.retry_settings else 0
+                    disabled: not app.retry_settings
+                    pos_hint: {'center_y': 0.5}
+                    on_release: app.on_open_settings()
+                Btn:
+                    text: 'Retry'
+                    pos_hint: {'center_y': 0.5}
+                    on_release: app.on_retry()
+
+            # power
+            AnchorLayout:
+                id: stage
+                size_hint_y: None
+                height: dp(160)
+                PowerButton:
+                    active: app.run_state in ('running', 'ducked')
+                    label: 'Stop' if self.active else 'Start'
+                    disabled: app.run_state in ('starting', 'stopping')
+                    on_release: app.on_power()
+
+            # feedback banner (shown/hidden from Python)
+            BoxLayout:
+                id: fb_banner
+                orientation: 'vertical'
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(12), dp(11)
+                spacing: dp(8)
+                canvas.before:
+                    Color:
+                        rgba: 1, 0.36, 0.36, 0.10
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(14)]
+                    Color:
+                        rgba: 1, 0.36, 0.36, 0.4
+                    Line:
+                        rounded_rectangle: self.x, self.y, self.width, self.height, dp(14)
+                        width: 1
+                Txt:
+                    text: 'Feedback detected'
+                    bold: True
+                    font_size: sp(13.5)
+                    color: 1, 1, 1, 1
+                Txt:
+                    text: app.fb_detail
+                    font_size: sp(12.5)
+                    color: hexc('#ffb8b8')
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(36)
+                    spacing: dp(6)
+                    Widget:
+                    Btn:
+                        text: 'Resume'
+                        primary: True
+                        on_release: app.on_fb_resume()
+
+            # output (headphones only)
+            Card:
+                id: output_card
+                CardTitle:
+                    text: 'OUTPUT'
+                Txt:
+                    text: 'Headphones only'
+                    bold: True
+                    font_size: sp(14)
+                Txt:
+                    text: app.headphones_note
+                    font_size: sp(12.5)
+                    color: MUTED
+
+            # meters
+            Card:
+                spacing: dp(9)
+                MeterRow:
+                    name: 'IN'
+                    fill: app.in_fill
+                    peak: app.in_peak
+                    db: app.in_db
+                MeterRow:
+                    name: 'OUT'
+                    fill: app.out_fill
+                    peak: app.out_peak
+                    db: app.out_db
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(20)
+                    spacing: dp(8)
+                    Widget:
+                        size_hint_x: None
+                        width: dp(34)
+                    Label:
+                        text: 'Peak after limiter - hard ceiling -6 dBFS'
+                        font_size: sp(11.5)
+                        color: MUTED
+                        text_size: self.size
+                        halign: 'left'
+                        valign: 'middle'
+                        shorten: True
+                    Label:
+                        text: 'LIMIT'
+                        bold: True
+                        font_size: sp(10)
+                        size_hint_x: None
+                        width: dp(46)
+                        color: hexc('#1a0000') if app.limit_on else hexc('#5a2b2b')
+                        canvas.before:
+                            Color:
+                                rgba: DANGER if app.limit_on else hexc('#2a1a1a')
+                            RoundedRectangle:
+                                pos: self.pos
+                                size: self.size
+                                radius: [dp(5)]
+
+            # main sliders (added from Python)
+            Card:
+                id: controls_card
+                spacing: dp(16)
+
+            # presets
+            Card:
+                CardTitle:
+                    text: 'PRESETS'
+                StackLayout:
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(7)
+                    Chip:
+                        text: 'Voice'
+                        active: app.preset == 'voice'
+                        on_release: app.choose_preset('voice')
+                    Chip:
+                        text: 'Outdoor'
+                        active: app.preset == 'outdoor'
+                        on_release: app.choose_preset('outdoor')
+                    Chip:
+                        text: 'Music'
+                        active: app.preset == 'music'
+                        on_release: app.choose_preset('music')
+                    Chip:
+                        text: 'Custom'
+                        active: app.preset == 'custom'
+                        on_release: app.choose_preset('custom')
+
+            # advanced
+            Card:
+                id: adv_card
+                padding: 0
+                spacing: 0
+                AdvHeader:
+                    is_open: app.adv_open
+                    on_release: app.adv_open = not app.adv_open
+                BoxLayout:
+                    id: adv_body
+                    orientation: 'vertical'
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(14), dp(4), dp(14), dp(16)
+                    spacing: dp(16)
+
+    Toast:
+        id: toast
+        width: min(dp(520), root.width - dp(24))
+        center_x: root.center_x
+        y: dp(18)
