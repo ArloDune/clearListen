@@ -89,6 +89,18 @@ cmd_desktop() {
 
 cmd_build() {
   cmd_test
+  # python-for-android builds each CPU type in android.archs in turn and runs
+  # `python -m venv` on the same helper venv each time. Its patched ensurepip
+  # hides site-packages, so the second pass writes Python's bundled pip over the
+  # newer pip the first pass upgraded to, leaving two versions mixed
+  # ("cannot import name 'capture_logging'"). Holding pip at the bundled version
+  # (25.3 in Python 3.14.2, which the pinned p4a commit builds) keeps every pass
+  # identical. The helper venv is recreated on each build, so drop any copy an
+  # earlier run left broken.
+  mkdir -p .buildozer
+  printf 'pip==25.3\n' > .buildozer/pip-constraints.txt
+  export PIP_CONSTRAINT="$PWD/.buildozer/pip-constraints.txt"
+  rm -rf .buildozer/android/platform/build-*/build/venv
   say "Building the debug APK (log: build.log)"
   if ! buildozer -v android debug 2>&1 | tee build.log; then
     die "The build failed. The error is near the end of build.log (search for 'ERROR' or 'Traceback')."
