@@ -218,6 +218,7 @@ class ClearListenApp(App):
     retry_settings = BooleanProperty(False)
     fb_detail = StringProperty('Output muted to protect your hearing.')
     adv_open = BooleanProperty(False)
+    reset_armed = BooleanProperty(False)     # first tap on Reset done, waiting for the second
     limit_on = BooleanProperty(False)
     in_fill = NumericProperty(0.0)
     in_peak = NumericProperty(0.0)
@@ -262,6 +263,7 @@ class ClearListenApp(App):
         self._fb_last = 0.0
         self._limit_ms = 0.0
         self._starting = False
+        self._reset_timer = None
         self._reset_meters()
         self._last_tick = time.monotonic()
         Clock.schedule_interval(self._tick, 1 / 30)
@@ -335,6 +337,27 @@ class ClearListenApp(App):
         if self.preset != 'custom':
             self.preset = 'custom'
         self._save()
+
+    RESET_CONFIRM_S = 4.0
+
+    def on_reset(self):
+        """Factory reset, on a second tap within RESET_CONFIRM_S seconds."""
+        if self._reset_timer is not None:
+            self._reset_timer.cancel()
+            self._reset_timer = None
+        if not self.reset_armed:
+            self.reset_armed = True
+            self._reset_timer = Clock.schedule_once(self._disarm_reset, self.RESET_CONFIRM_S)
+            return
+        self.reset_armed = False
+        self.choose_preset('voice')          # every slider back to the Voice values
+        self.choose_mic('phone')
+        self.toast('Factory settings restored',
+                   'Voice preset and the phone microphone. Adjust from here as needed.', 'info', 5000)
+
+    def _disarm_reset(self, *_):
+        self._reset_timer = None
+        self.reset_armed = False
 
     def choose_mic(self, name):
         self.mic = name

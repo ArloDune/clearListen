@@ -118,6 +118,8 @@ speakers the same way as headphones, so the app can't tell them apart: don't use
 * Latency is roughly 15–30 ms on wired headphones and depends on the phone. Bluetooth adds
   150–250 ms, which makes speech sound echoey; use wired or USB-C headphones if you can.
 * Loudness follows the phone's media volume.
+* **Reset to factory settings** is at the bottom of the screen. Tap it twice (within 4 seconds) to
+  go back to the Voice preset and the phone microphone.
 * To keep running with the screen off or the app in the background, add an Android foreground
   service with the `microphone` type.
 * Before sharing the app, change `package.domain` in `buildozer.spec` to a domain you own.

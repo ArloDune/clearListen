@@ -581,6 +581,15 @@
                     padding: dp(14), dp(4), dp(14), dp(16)
                     spacing: dp(16)
 
+            # factory reset (second tap confirms)
+            AnchorLayout:
+                size_hint_y: None
+                height: dp(44)
+                Btn:
+                    text: 'Tap again to reset everything' if app.reset_armed else 'Reset to factory settings'
+                    primary: app.reset_armed
+                    on_release: app.on_reset()
+
     Toast:
         id: toast
         width: min(dp(520), root.width - dp(24))
