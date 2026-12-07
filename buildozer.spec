@@ -27,7 +27,9 @@ android.permissions = RECORD_AUDIO, VIBRATE
 # needs 36). minapi 31 = Android 12, for VibratorManager and BLE headsets.
 android.api = 34
 android.minapi = 31
-android.archs = arm64-v8a
+# Both ARM CPU types, so one APK installs on 64-bit phones and on phones
+# that only run 32-bit apps (many budget phones, even on Android 14).
+android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 android.allow_backup = True
 

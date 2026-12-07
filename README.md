@@ -6,7 +6,8 @@ AudioRecord/AudioTrack through pyjnius. Packaged as an APK with Buildozer.
 **Headphones only.** There is no speaker mode. The app won't start without headphones and stops
 the moment they're disconnected, so nothing is ever amplified through the phone's speaker.
 
-Needs Android 12 or later on a 64-bit (arm64) phone.
+Needs Android 12 or later. The APK works on both 64-bit (arm64-v8a) phones and phones that
+only run 32-bit apps (armeabi-v7a).
 
 ## Files
 
@@ -30,7 +31,7 @@ You need [Homebrew](https://brew.sh) and about 10 GB of free disk space. In Term
 ```bash
 chmod +x mac.sh
 ./mac.sh setup     # Command Line Tools, Homebrew packages, JDK 17, Buildozer (once)
-./mac.sh build     # runs the tests, then builds bin/clearlisten-1.0.0-arm64-v8a-debug.apk
+./mac.sh build     # runs the tests, then builds bin/clearlisten-1.0.0-arm64-v8a_armeabi-v7a-debug.apk
 ```
 
 The first build downloads the Android SDK and NDK and compiles Python, Kivy and numpy for the
