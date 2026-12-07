@@ -211,6 +211,7 @@ class ClearListenApp(App):
     run_state = StringProperty('idle')
     preset = StringProperty('voice')
     mic = StringProperty('phone')
+    enhance = BooleanProperty(True)          # phone's own speech processing
     status_text = StringProperty('Idle')
     status_kind = StringProperty('')
     headphones_note = StringProperty(HEADPHONES_NOTE)
@@ -257,7 +258,7 @@ class ClearListenApp(App):
         self._show('fb_banner', False)
         self._w['adv_card'].remove_widget(self._w['adv_body'])
 
-        self.engine = Engine(plat.create_audio_io, self.params, mic=self.mic)
+        self.engine = Engine(plat.create_audio_io, self.params, mic=self.mic, enhance=self.enhance)
 
         self._fb_strikes = 0
         self._fb_last = 0.0
@@ -300,7 +301,8 @@ class ClearListenApp(App):
     # ------------------------------------------------------- persistence
     def _save(self):
         try:
-            data = dict(self.params, preset=self.preset, mic=self.mic, version=SETTINGS_VERSION)
+            data = dict(self.params, preset=self.preset, mic=self.mic, enhance=self.enhance,
+                        version=SETTINGS_VERSION)
             with open(self._store, 'w') as f:
                 json.dump(data, f)
         except OSError:
@@ -316,6 +318,8 @@ class ClearListenApp(App):
             return
         if data.get('mic') in ('phone', 'headset'):
             self.mic = data['mic']
+        if isinstance(data.get('enhance'), bool):
+            self.enhance = data['enhance']
         if data.get('version') != SETTINGS_VERSION:
             name = data.get('preset') if data.get('preset') in PRESETS else 'voice'
             for key, v in PRESETS[name].items():
@@ -352,12 +356,18 @@ class ClearListenApp(App):
         self.reset_armed = False
         self.choose_preset('voice')          # every slider back to the Voice values
         self.choose_mic('phone')
+        self.choose_enhance(True)
         self.toast('Factory settings restored',
-                   'Voice preset and the phone microphone. Adjust from here as needed.', 'info', 5000)
+                   'Voice preset, phone microphone, speech enhancement on.', 'info', 5000)
 
     def _disarm_reset(self, *_):
         self._reset_timer = None
         self.reset_armed = False
+
+    def choose_enhance(self, on):
+        self.enhance = bool(on)
+        self.engine.set_enhance(self.enhance)
+        self._save()
 
     def choose_mic(self, name):
         self.mic = name

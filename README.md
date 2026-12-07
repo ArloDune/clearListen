@@ -91,9 +91,12 @@ speakers the same way as headphones, so the app can't tell them apart: don't use
 ## How it maps to the web version
 
 * **Feedback thresholds**: same values as the original.
-* **Microphone**: unprocessed source where the phone has one (otherwise `VOICE_RECOGNITION`), noise
-  suppression and AGC off. The **Microphone** setting picks the phone's own mic (default) or the
-  mic on wired/USB-C headphones.
+* **Microphone**: the **Microphone** setting picks the phone's own mic (default) or the mic on
+  wired/USB-C headphones. With **Speech enhancement** on (default) the app records through the
+  voice-call path (`VOICE_COMMUNICATION`) with the phone's noise suppression and automatic gain
+  enabled, falling back to the plain mic if the phone refuses; it adds a little delay. Off uses
+  the unprocessed source where the phone has one (otherwise `VOICE_RECOGNITION`), with noise
+  suppression and AGC off, as the original did.
 * **Retuned for clear speech** (measured; see `tests/test_dsp.py`):
   * No hidden gain. The original's compressor added Web Audio's automatic make-up gain and its
     soft clipper another 6 dB, so the slider showed about a third of the real gain and mic hiss

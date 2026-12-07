@@ -369,3 +369,40 @@ def test_engine_works_with_audio_io_that_has_no_microphone_choice():
     assert eng.is_live
     eng.stop()
     eng.join()
+
+
+def test_speech_enhancement_switch_reopens_the_mic_while_listening():
+    class EnhIO(FakeIO):
+        def __init__(self):
+            super().__init__()
+            self.enh_calls = []
+
+        def set_enhance(self, on):
+            self.enh_calls.append(on)
+    io = EnhIO()
+    eng = Engine(lambda: io, VOICE, enhance=False)
+    eng.start()
+    time.sleep(0.15)
+    assert io.enh_calls == [False] and io.opens == 1     # set before the mic first opens
+    eng.set_enhance(True)
+    time.sleep(0.15)
+    assert io.enh_calls == [False, True]
+    assert io.opens == 2                                  # reopened once, by the audio thread
+    assert eng.is_live
+    assert not any(e[0] in ('recovering', 'stopped') for e in drain(eng, 0.1))
+    eng.stop()
+    eng.join()
+    eng.set_enhance(False)                                # stopped: stored for next start only
+    assert io.opens == 2 and io.enh_calls == [False, True]
+
+
+def test_speech_enhancement_is_ignored_where_the_io_has_no_such_option():
+    io = FakeIO()                                         # like the desktop IO
+    eng = Engine(lambda: io, VOICE)
+    eng.start()
+    time.sleep(0.1)
+    eng.set_enhance(False)
+    time.sleep(0.1)
+    assert io.opens == 1 and eng.is_live
+    eng.stop()
+    eng.join()

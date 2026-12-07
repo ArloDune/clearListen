@@ -160,6 +160,8 @@ class AndroidAudioIO:
         self._writes = 0
         self._noisy = False
         self._mic_pref = 'phone'
+        self._enhance = True        # phone's own speech processing (call path)
+        self.enhanced = False       # whether the open recorder actually uses it
 
         self._noisy_cb = _NoisyCallback(self._on_noisy)
         self._receiver = GenericBroadcastReceiver(self._noisy_cb)
@@ -205,24 +207,40 @@ class AndroidAudioIO:
         self._noisy = False
         fs = self.sample_rate
         enc = AudioFormat.ENCODING_PCM_FLOAT
-        source = AudioSource.UNPROCESSED if self._has_unprocessed else AudioSource.VOICE_RECOGNITION
+        plain = AudioSource.UNPROCESSED if self._has_unprocessed else AudioSource.VOICE_RECOGNITION
+        # Speech enhancement records through the voice-call path, where the
+        # phone maker's noise suppression and level control are tuned for
+        # speech. If the phone won't open it, fall back to the plain mic.
+        sources = ([AudioSource.VOICE_COMMUNICATION] if self._enhance else []) + [plain]
         try:
             min_in = AudioRecord.getMinBufferSize(fs, AudioFormat.CHANNEL_IN_MONO, enc)
             if min_in <= 0:
                 raise AudioError('unsupported', 'Float capture is not supported at %d Hz' % fs)
             fmt_in = (AudioFormatBuilder().setEncoding(enc).setSampleRate(fs)
                       .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
-            try:
-                self._rec = (AudioRecordBuilder().setAudioSource(source).setAudioFormat(fmt_in)
-                             .setBufferSizeInBytes(max(min_in * 2, block * 4 * 4)).build())
-            except JavaException as e:
-                # The format was already checked above, so a failure here
-                # almost always means the microphone couldn't be opened.
-                if 'SecurityException' in (getattr(e, 'classname', '') or ''):
-                    raise AudioError('permission', str(e))
-                raise AudioError('busy', str(e))
-            if self._rec.getState() != AudioRecord.STATE_INITIALIZED:
-                raise AudioError('busy', 'The microphone could not be opened')
+            failure = 'The microphone could not be opened'
+            for source in sources:
+                try:
+                    rec = (AudioRecordBuilder().setAudioSource(source).setAudioFormat(fmt_in)
+                           .setBufferSizeInBytes(max(min_in * 2, block * 4 * 4)).build())
+                except JavaException as e:
+                    # The format was already checked above, so a failure here
+                    # almost always means the microphone couldn't be opened.
+                    if 'SecurityException' in (getattr(e, 'classname', '') or ''):
+                        raise AudioError('permission', str(e))
+                    failure = str(e)
+                    continue
+                if rec.getState() != AudioRecord.STATE_INITIALIZED:
+                    try:
+                        rec.release()
+                    except JavaException:
+                        pass
+                    continue
+                self._rec = rec
+                self.enhanced = source != plain
+                break
+            if self._rec is None:
+                raise AudioError('busy', failure)
             self._set_effects(self._rec.getAudioSessionId())
             self._apply_mic(self._rec)
 
@@ -384,9 +402,14 @@ class AndroidAudioIO:
         except JavaException:
             return None
 
+    def set_enhance(self, on: bool):
+        """Phone's speech processing on/off. Takes effect at the next open()."""
+        self._enhance = bool(on)
+
     def _set_effects(self, session: int):
-        # Same intent as the original getUserMedia constraints:
-        # never noise suppression or AGC (no echo canceller: headphones only).
+        # Noise suppression and automatic gain follow the speech enhancement
+        # setting: on with it, off for the plain microphone (no echo
+        # canceller is added: headphones only).
         for cls in (NoiseSuppressor, AutomaticGainControl):
             try:
                 if not cls.isAvailable():
@@ -394,7 +417,7 @@ class AndroidAudioIO:
                 fx = cls.create(session)
                 if fx is None:
                     continue
-                fx.setEnabled(False)
+                fx.setEnabled(self.enhanced)
                 self._fx.append(fx)
             except JavaException:
                 pass

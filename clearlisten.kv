@@ -491,6 +491,24 @@
                     text: ("Uses the phone's own mic. Put the phone near the person talking: it picks up much less of your own voice." if app.mic == 'phone' else 'Uses the mic on wired or USB-C headphones. It also picks up your own voice. Bluetooth headphones always use the phone mic.')
                     font_size: sp(12.5)
                     color: MUTED
+                CardTitle:
+                    text: 'SPEECH ENHANCEMENT'
+                StackLayout:
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(7)
+                    Chip:
+                        text: 'On'
+                        active: app.enhance
+                        on_release: app.choose_enhance(True)
+                    Chip:
+                        text: 'Off'
+                        active: not app.enhance
+                        on_release: app.choose_enhance(False)
+                Txt:
+                    text: ("On: the phone's own call processing reduces background noise and keeps voices at a steady level. It adds a little delay." if app.enhance else 'Off: the plain microphone with no processing by the phone. Best for music; turn On if voices are weak or noisy.')
+                    font_size: sp(12.5)
+                    color: MUTED
 
             # meters
             Card:

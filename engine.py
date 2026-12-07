@@ -47,12 +47,14 @@ class Engine:
     stop reasons: user, pause, lost, headphones_lost
     """
 
-    def __init__(self, io_factory: Callable, params: dict, mic: str = 'phone'):
+    def __init__(self, io_factory: Callable, params: dict, mic: str = 'phone', enhance: bool = True):
         # Hand the GIL to the audio thread more often than the 5 ms default.
         sys.setswitchinterval(0.002)
         self._io_factory = io_factory
         self._params = dict(params)
         self._mic = mic
+        self._enhance = enhance
+        self._reopen_requested = False
         self.events: 'queue.Queue[tuple]' = queue.Queue()
         self._lock = threading.RLock()
         self._state = 'idle'
@@ -92,6 +94,8 @@ class Engine:
             return
         self._io = io
         self._send_mic(io)
+        self._send_enhance(io)
+        self._reopen_requested = False
         self._chain = Chain(io.sample_rate, BLOCK)
         self._chain.configure(self._params, MAX_GAIN_X)
         self._fb = FeedbackDetector(io.sample_rate)
@@ -124,6 +128,24 @@ class Engine:
         io = self._io
         if io is not None and self.is_live:
             self._send_mic(io)
+
+    def set_enhance(self, on: bool):
+        """Phone's own speech processing on/off. The recorder has to be
+        reopened for it, which the audio thread does between two blocks."""
+        self._enhance = bool(on)
+        io = self._io
+        if io is not None and self.is_live and self._send_enhance(io):
+            self._reopen_requested = True
+
+    def _send_enhance(self, io) -> bool:
+        setter = getattr(io, 'set_enhance', None)       # desktop has no choice
+        if setter is None:
+            return False
+        try:
+            setter(self._enhance)
+            return True
+        except Exception:  # noqa: BLE001 — never stop audio over this
+            return False
 
     def _send_mic(self, io):
         setter = getattr(io, 'set_mic_pref', None)     # desktop has no choice
@@ -241,6 +263,13 @@ class Engine:
             frames = blocks = 0
             next_poll = DEVICE_POLL_S
             while not self._stop.is_set():
+                if self._reopen_requested:          # speech enhancement switched
+                    self._reopen_requested = False
+                    why = self._reopen(io)
+                    if why is not None:
+                        reason = why
+                        break
+                    continue
                 try:
                     x = io.read()
                     y = chain.process(x)
